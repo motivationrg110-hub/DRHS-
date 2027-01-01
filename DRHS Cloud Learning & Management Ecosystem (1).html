@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DRHS - Deulgaon Raja High School &amp; Junior College</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel for JSX compilation -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      margin: 0;
+      padding: 0;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- Firebase Modular SDKs -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      deleteDoc,
+      collection,
+      onSnapshot,
+      writeBatch
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'drhs-cloud-app';
+    let firebaseConfig = {};
+    try {
+      firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+    } catch (e) {
+      console.error("Invalid firebase config:", e);
+    }
+
+    let fbBundle = null;
+    if (firebaseConfig && firebaseConfig.apiKey) {
+      try {
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        fbBundle = {
+          appId,
+          auth,
+          db,
+          doc,
+          setDoc,
+          deleteDoc,
+          collection,
+          onSnapshot,
+          writeBatch,
+          signInAnonymously,
+          signInWithCustomToken,
+          onAuthStateChanged
+        };
+      } catch (err) {
+        console.error("Firebase init failed:", err);
+      }
+    }
+
+    window.__DRHS_FB = fbBundle;
+    window.__DRHS_FB_INIT_DONE = true;
+    window.dispatchEvent(new Event('drhs-fb-ready'));
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // --- HELPER: LUCIDE ICON WRAPPER ---
+    function Icon({ name, className = "w-5 h-5" }) {
+      const iconRef = useRef(null);
+      useEffect(() => {
+        if (window.lucide && iconRef.current) {
+          iconRef.current.innerHTML = '';
+          const i = document.createElement('i');
+          i.setAttribute('data-lucide', name);
+          i.className = className;
+          iconRef.current.appendChild(i);
+          window.lucide.createIcons({ root: iconRef.current });
+        }
+      }, [name, className]);
+      return <span ref={iconRef} className="inline-flex items-center justify-center shrink-0" />;
+    }
+
+    // --- HELPER: SCHOOL LOGO WITH CLEAN SVG FALLBACK ---
+    function SchoolLogo({ src, shortName = "DRHS", iconClass = "w-6 h-6", showShortName = false }) {
+      const [imgError, setImgError] = useState(false);
+      useEffect(() => { setImgError(false); }, [src]);
+
+      if (src && !imgError) {
+        return (
+          <img
+            src={src}
+            alt={`${shortName} Logo`}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover"
+          />
+        );
+      }
+      return (
+        <div className="flex flex-col items-center justify-center">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`${iconClass} text-[#D4AF37]`}
+          >
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+            <path d="M6 12v5c3 3 9 3 12 0v-5" />
+          </svg>
+          {showShortName && (
+            <span className="text-sm font-extrabold tracking-widest text-white mt-0.5">{shortName}</span>
+          )}
+        </div>
+      );
+    }
+
+    // --- EMPTY STATE COMPONENT ---
+    function EmptyState({ iconName = "inbox", title, description }) {
+      return (
+        <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-[#0B1F3A]/5 flex items-center justify-center mb-3 border border-[#D4AF37]/30">
+            <Icon name={iconName} className="w-7 h-7 text-[#D4AF37]" />
+          </div>
+          <h3 className="text-base font-bold text-[#0B1F3A]">{title}</h3>
+          {description && <p className="text-xs text-slate-500 mt-1 max-w-md">{description}</p>}
+        </div>
+      );
+    }
+
+    // --- 1. ANIMATED SPLASH SCREEN (~2.5s) ---
+    function SplashScreen({ branding, onComplete }) {
+      const [progress, setProgress] = useState(0);
+      useEffect(() => {
+        const start = Date.now();
+        const duration = 2500;
+        const interval = setInterval(() => {
+          const pct = Math.min(100, Math.round(((Date.now() - start) / duration) * 100));
+          setProgress(pct);
+          if (pct >= 100) {
+            clearInterval(interval);
+            onComplete();
+          }
+        }, 25);
+        return () => clearInterval(interval);
+      }, [onComplete]);
+
+      return (
+        <div className="fixed inset-0 z-50 bg-[#0B1F3A] text-white flex flex-col items-center justify-center p-6 overflow-hidden">
+          <div className="absolute w-80 h-80 bg-[#D4AF37]/20 rounded-full blur-3xl animate-pulse" />
+          <div className="relative z-10 flex flex-col items-center text-center">
+            <div className="w-32 h-32 rounded-full border-4 border-[#D4AF37] bg-[#0B1F3A] flex items-center justify-center shadow-[0_0_50px_rgba(212,175,55,0.5)] overflow-hidden animate-pulse">
+              <SchoolLogo src={branding.logoUrl} shortName={branding.shortName} iconClass="w-12 h-12" showShortName={true} />
+            </div>
+            <h1 className="mt-6 text-xl sm:text-3xl font-extrabold tracking-wide text-white max-w-lg leading-snug">
+              {branding.schoolName}
+            </h1>
+            <p className="mt-2 text-xs sm:text-sm text-[#D4AF37] font-semibold uppercase tracking-wider">
+              {branding.tagline}
+            </p>
+            <div className="mt-7 w-60 h-1.5 bg-white/15 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#D4AF37] via-amber-300 to-[#D4AF37] rounded-full transition-all duration-75"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <span className="mt-2.5 text-[11px] text-slate-300 tracking-wider">
+              Loading secure portal... {progress}%
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    // --- MAIN APPLICATION ---
+    function App() {
+      const [fb, setFb] = useState(window.__DRHS_FB || null);
+      const [fbUser, setFbUser] = useState(null);
+      const [cloudStatus, setCloudStatus] = useState('connecting'); // 'connecting' | 'online' | 'offline'
+
+      const [showSplash, setShowSplash] = useState(true);
+      const [session, setSession] = useState(null);
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [bulkFocus, setBulkFocus] = useState('students');
+      const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [confirmReset, setConfirmReset] = useState(false);
+
+      // Cloud-Synced Config States
+      const [branding, setBranding] = useState({
+        schoolName: 'Deulgaon Raja High School & Junior College',
+        shortName: 'DRHS',
+        tagline: 'Learning & Management Ecosystem',
+        logoUrl: './logo.jpg'
+      });
+      const [ownerConfig, setOwnerConfig] = useState({
+        id: 'owner@drhs.edu.in',
+        password: 'DRHS@2026',
+        name: 'Master Owner'
+      });
+      const [appStopped, setAppStopped] = useState(false);
+
+      // Cloud-Synced Collection States
+      const [students, setStudents] = useState([]);
+      const [authorizedUsers, setAuthorizedUsers] = useState([]);
+      const [attendanceRecords, setAttendanceRecords] = useState([]);
+      const [storeItems, setStoreItems] = useState([]);
+      const [homework, setHomework] = useState([]);
+      const [messages, setMessages] = useState([]);
+      const [leaves, setLeaves] = useState([]);
+
+      // Login Form State
+      const [selectedRole, setSelectedRole] = useState('admin');
+      const [collegeStream, setCollegeStream] = useState('');
+      const [collegeClass, setCollegeClass] = useState('');
+      const [collegeSubRole, setCollegeSubRole] = useState('student');
+      const [showOwnerUnlock, setShowOwnerUnlock] = useState(false);
+      const [loginName, setLoginName] = useState('');
+      const [loginId, setLoginId] = useState('');
+      const [loginPassword, setLoginPassword] = useState('');
+      const [showPassword, setShowPassword] = useState(false);
+      const [loginError, setLoginError] = useState('');
+
+      // Store CRUD State
+      const [newStoreItem, setNewStoreItem] = useState({ title: '', price: '', category: 'Books' });
+      const [editingStoreId, setEditingStoreId] = useState(null);
+
+      // Bulk Import States
+      const [bulkStudentsText, setBulkStudentsText] = useState('');
+      const [bulkTeachersText, setBulkTeachersText] = useState('');
+      const [bulkAttendanceDate, setBulkAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
+      const [bulkAttendanceText, setBulkAttendanceText] = useState('');
+
+      // Users Management States
+      const [userSearch, setUserSearch] = useState('');
+      const [newStudentForm, setNewStudentForm] = useState({ id: '', name: '', className: '', parent: '', password: '' });
+      const [editingStudentId, setEditingStudentId] = useState(null);
+      const [newStaffForm, setNewStaffForm] = useState({ id: '', name: '', password: '', role: 'teacher' });
+      const [editingStaffId, setEditingStaffId] = useState(null);
+
+      // Attendance Filter
+      const [attDateFilter, setAttDateFilter] = useState('');
+
+      // Homework / Notices / Leaves CRUD States
+      const [newHw, setNewHw] = useState({ subject: '', title: '', due: '' });
+      const [editingHwId, setEditingHwId] = useState(null);
+      const [newNotice, setNewNotice] = useState({ title: '', body: '' });
+      const [editingNoticeId, setEditingNoticeId] = useState(null);
+      const [newLeave, setNewLeave] = useState({ from: '', to: '', reason: '' });
+      const [editingLeaveId, setEditingLeaveId] = useState(null);
+
+      // Settings Form
+      const [editBranding, setEditBranding] = useState(branding);
+      const [newOwnerPassword, setNewOwnerPassword] = useState('');
+
+      const bulkStudentsRef = useRef(null);
+      const bulkTeachersRef = useRef(null);
+      const bulkAttendanceRef = useRef(null);
+
+      const getCol = (name) => fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', name);
+      const getDocRef = (colName, docId) => fb.doc(fb.db, 'artifacts', fb.appId, 'public', 'data', colName, String(docId));
+      const safeDocId = (raw) => String(raw).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+
+      const showToast = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(null), 3500);
+      };
+
+      // 1. Wait for Firebase SDK init
+      useEffect(() => {
+        const applyFb = () => {
+          if (window.__DRHS_FB) {
+            setFb(window.__DRHS_FB);
+          } else if (window.__DRHS_FB_INIT_DONE) {
+            setCloudStatus('offline');
+          }
+        };
+        applyFb();
+        window.addEventListener('drhs-fb-ready', applyFb);
+        return () => window.removeEventListener('drhs-fb-ready', applyFb);
+      }, []);
+
+      // 2. Authenticate FIRST before Firestore queries
+      useEffect(() => {
+        if (!fb) return;
+        let cancelled = false;
+        const initAuth = async () => {
+          try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              await fb.signInWithCustomToken(fb.auth, __initial_auth_token);
+            } else {
+              await fb.signInAnonymously(fb.auth);
+            }
+          } catch (err) {
+            console.error('Firebase Auth error:', err);
+            if (!cancelled) setCloudStatus('offline');
+          }
+        };
+        initAuth();
+        const unsub = fb.onAuthStateChanged(fb.auth, (user) => {
+          if (!cancelled) {
+            setFbUser(user);
+            setCloudStatus(user ? 'online' : 'offline');
+          }
+        });
+        return () => { cancelled = true; unsub(); };
+      }, [fb]);
+
+      // 3. Subscribe to Real-time Firestore Collections AFTER Auth
+      useEffect(() => {
+        if (!fb || !fbUser) return;
+        const onErr = (label) => (err) => {
+          console.error(`Firestore sync error (${label}):`, err);
+          setCloudStatus('offline');
+        };
+
+        const unsubs = [
+          fb.onSnapshot(getDocRef('config', 'settings'), (snap) => {
+            if (snap.exists()) {
+              const d = snap.data();
+              if (d.branding) { setBranding(d.branding); setEditBranding(d.branding); }
+              if (d.ownerConfig) setOwnerConfig(d.ownerConfig);
+              if (typeof d.appStopped === 'boolean') setAppStopped(d.appStopped);
+            }
+          }, onErr('config')),
+
+          fb.onSnapshot(getCol('students'), (snap) => {
+            setStudents(snap.docs.map(d => ({ _docId: d.id, ...d.data() })));
+          }, onErr('students')),
+
+          fb.onSnapshot(getCol('users'), (snap) => {
+            setAuthorizedUsers(snap.docs.map(d => ({ _docId: d.id, ...d.data() })));
+          }, onErr('users')),
+
+          fb.onSnapshot(getCol('attendance'), (snap) => {
+            const list = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setAttendanceRecords(list);
+          }, onErr('attendance')),
+
+          fb.onSnapshot(getCol('store'), (snap) => {
+            const list = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setStoreItems(list);
+          }, onErr('store')),
+
+          fb.onSnapshot(getCol('homework'), (snap) => {
+            const list = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setHomework(list);
+          }, onErr('homework')),
+
+          fb.onSnapshot(getCol('notices'), (snap) => {
+            const list = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setMessages(list);
+          }, onErr('notices')),
+
+          fb.onSnapshot(getCol('leaves'), (snap) => {
+            const list = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setLeaves(list);
+          }, onErr('leaves'))
+        ];
+
+        return () => unsubs.forEach(u => u());
+      }, [fb, fbUser]);
+
+      useEffect(() => {
+        if (activeTab === 'bulk') {
+          setTimeout(() => {
+            if (bulkFocus === 'students' && bulkStudentsRef.current) bulkStudentsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (bulkFocus === 'teachers' && bulkTeachersRef.current) bulkTeachersRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (bulkFocus === 'attendance' && bulkAttendanceRef.current) bulkAttendanceRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 100);
+        }
+      }, [activeTab, bulkFocus]);
+
+      const openBulkSection = (section) => {
+        setBulkFocus(section);
+        setActiveTab('bulk');
+      };
+
+      const isAdminOrOwner = session?.role === 'admin' || session?.isOwner;
+      const isTeacher = session?.role === 'teacher';
+      const canManageAcademics = isAdminOrOwner || isTeacher;
+
+      const requireCloud = () => {
+        if (!fb || !fbUser) {
+          showToast('Cloud database is offline. Please check your connection.');
+          return false;
+        }
+        return true;
+      };
+
+      // --- LOGIN ---
+      const handleLogin = (e) => {
+        e.preventDefault();
+        setLoginError('');
+        const idTrim = loginId.trim();
+        const passTrim = loginPassword.trim();
+        const effectiveRole = selectedRole === 'college' ? collegeSubRole : selectedRole;
+
+        if (appStopped && effectiveRole !== 'admin') {
+          setLoginError('App is temporarily stopped by Master Owner.');
+          return;
+        }
+
+        if (effectiveRole === 'admin') {
+          const isOwner =
+            (idTrim.toLowerCase() === ownerConfig.id.toLowerCase() && passTrim === ownerConfig.password) ||
+            (idTrim.toLowerCase() === 'owner@drhs.edu.in' && passTrim === 'DRHS@2026' && ownerConfig.password === 'DRHS@2026');
+          const matchedAdmin = authorizedUsers.find(
+            u => u.role === 'admin' && String(u.id).toLowerCase() === idTrim.toLowerCase() && String(u.password) === passTrim
+          );
+          if (!isOwner && !matchedAdmin) {
+            setLoginError('Access Denied! Invalid Admin/Owner ID or Password.');
+            return;
+          }
+          setSession({
+            role: 'admin',
+            isOwner,
+            name: loginName.trim() || (isOwner ? ownerConfig.name : matchedAdmin.name),
+            userId: idTrim
+          });
+          setShowOwnerUnlock(false);
+          showToast('Logged in as Master Owner / Admin!');
+          return;
+        }
+
+        if (effectiveRole === 'student') {
+          const stu = students.find(s => String(s.id).toLowerCase() === idTrim.toLowerCase() && String(s.password) === passTrim);
+          if (!stu) {
+            setLoginError('Student ID or Password not found. Ask Admin to add your record.');
+            return;
+          }
+          setSession({
+            role: 'student',
+            isOwner: false,
+            name: stu.name,
+            userId: stu.id,
+            stream: selectedRole === 'college' ? collegeStream : '',
+            className: selectedRole === 'college' && collegeClass ? collegeClass : stu.className
+          });
+          showToast(`Welcome, ${stu.name}!`);
+          return;
+        }
+
+        const user = authorizedUsers.find(
+          u => u.role === effectiveRole && String(u.id).toLowerCase() === idTrim.toLowerCase() && String(u.password) === passTrim
+        );
+        if (!user) {
+          setLoginError(`Invalid ${effectiveRole} ID or Password.`);
+          return;
+        }
+        setSession({
+          role: effectiveRole,
+          isOwner: false,
+          name: user.name,
+          userId: user.id,
+          stream: selectedRole === 'college' ? collegeStream : ''
+        });
+        showToast(`Welcome, ${user.name}!`);
+      };
+
+      const handleLogout = () => {
+        setSession(null);
+        setActiveTab('dashboard');
+        setMobileMenuOpen(false);
+        showToast('Logged out safely.');
+      };
+
+      const saveConfig = async (patch) => {
+        if (!requireCloud()) return;
+        await fb.setDoc(getDocRef('config', 'settings'), patch, { merge: true });
+      };
+
+      const toggleKillSwitch = async () => {
+        if (!requireCloud()) return;
+        try {
+          setBusy(true);
+          const next = !appStopped;
+          await saveConfig({ appStopped: next });
+          showToast(next ? 'App STOPPED across ALL devices!' : 'App RESUMED across ALL devices!');
+        } catch (err) {
+          showToast('Error updating status: ' + err.message);
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      // --- STORE CRUD ---
+      const handleSaveStoreItem = async (e) => {
+        e.preventDefault();
+        if (!newStoreItem.title.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          if (editingStoreId) {
+            await fb.setDoc(getDocRef('store', editingStoreId), { ...newStoreItem, updatedAt: Date.now() }, { merge: true });
+            setEditingStoreId(null);
+            showToast('Book updated on Cloud!');
+          } else {
+            const id = 'bk_' + Date.now();
+            await fb.setDoc(getDocRef('store', id), { id, ...newStoreItem, createdAt: Date.now() });
+            showToast('Book added to Cloud!');
+          }
+          setNewStoreItem({ title: '', price: '', category: 'Books' });
+        } catch (err) {
+          showToast('Error: ' + err.message);
+        } finally { setBusy(false); }
+      };
+
+      const deleteStoreItem = async (docId) => {
+        if (!requireCloud()) return;
+        try {
+          await fb.deleteDoc(getDocRef('store', docId));
+          showToast('Book deleted from Cloud!');
+        } catch (err) {
+          showToast('Delete error: ' + err.message);
+        }
+      };
+
+      // --- HOMEWORK / NOTICES / LEAVES CRUD ---
+      const handleSaveHomework = async (e) => {
+        e.preventDefault();
+        if (!newHw.title.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          if (editingHwId) {
+            await fb.setDoc(getDocRef('homework', editingHwId), { ...newHw }, { merge: true });
+            setEditingHwId(null);
+            showToast('Homework updated!');
+          } else {
+            const id = 'hw_' + Date.now();
+            await fb.setDoc(getDocRef('homework', id), { id, ...newHw, createdAt: Date.now() });
+            showToast('Homework added to Cloud!');
+          }
+          setNewHw({ subject: '', title: '', due: '' });
+        } finally { setBusy(false); }
+      };
+
+      const handleSaveNotice = async (e) => {
+        e.preventDefault();
+        if (!newNotice.title.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          if (editingNoticeId) {
+            await fb.setDoc(getDocRef('notices', editingNoticeId), { ...newNotice }, { merge: true });
+            setEditingNoticeId(null);
+            showToast('Notice updated!');
+          } else {
+            const id = 'nt_' + Date.now();
+            await fb.setDoc(getDocRef('notices', id), { id, ...newNotice, date: new Date().toLocaleDateString(), createdAt: Date.now() });
+            showToast('Notice posted to Cloud!');
+          }
+          setNewNotice({ title: '', body: '' });
+        } finally { setBusy(false); }
+      };
+
+      const handleSaveLeave = async (e) => {
+        e.preventDefault();
+        if (!newLeave.reason.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          if (editingLeaveId) {
+            await fb.setDoc(getDocRef('leaves', editingLeaveId), { ...newLeave }, { merge: true });
+            setEditingLeaveId(null);
+            showToast('Leave updated!');
+          } else {
+            const id = 'lv_' + Date.now();
+            await fb.setDoc(getDocRef('leaves', id), { id, ...newLeave, by: session.name, role: session.role, status: 'Pending', createdAt: Date.now() });
+            showToast('Leave submitted to Cloud!');
+          }
+          setNewLeave({ from: '', to: '', reason: '' });
+        } finally { setBusy(false); }
+      };
+
+      // --- BULK IMPORT IN FIRESTORE BATCHES ---
+      const commitInBatches = async (colName, items) => {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+          const batch = fb.writeBatch(fb.db);
+          items.slice(i, i + CHUNK_SIZE).forEach(item => {
+            const ref = getDocRef(colName, item._docId);
+            const { _docId, ...payload } = item;
+            batch.set(ref, payload, { merge: true });
+          });
+          await batch.commit();
+        }
+      };
+
+      const handleBulkAddStudents = async () => {
+        if (!bulkStudentsText.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          const lines = bulkStudentsText.split('\n').map(l => l.trim()).filter(Boolean);
+          const items = [];
+          lines.forEach(line => {
+            const parts = line.split(',').map(p => p.trim());
+            if (parts.length >= 2) {
+              items.push({
+                _docId: safeDocId(parts[0]),
+                id: parts[0],
+                name: parts[1],
+                className: parts[2] || 'General',
+                parent: parts[3] || '',
+                password: parts[4] || parts[0],
+                createdAt: Date.now()
+              });
+            }
+          });
+          if (items.length === 0) return showToast('No valid rows found.');
+          await commitInBatches('students', items);
+          setBulkStudentsText('');
+          showToast(`Synced ${items.length} students to Cloud!`);
+        } catch (err) {
+          showToast('Bulk Error: ' + err.message);
+        } finally { setBusy(false); }
+      };
+
+      const handleBulkAddTeachers = async () => {
+        if (!bulkTeachersText.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          const lines = bulkTeachersText.split('\n').map(l => l.trim()).filter(Boolean);
+          const items = [];
+          lines.forEach(line => {
+            const parts = line.split(',').map(p => p.trim());
+            if (parts.length >= 2) {
+              items.push({
+                _docId: safeDocId(parts[0]),
+                id: parts[0],
+                name: parts[1],
+                password: parts[2] || '1234',
+                role: (parts[3] || 'teacher').toLowerCase(),
+                createdAt: Date.now()
+              });
+            }
+          });
+          if (items.length === 0) return showToast('No valid rows found.');
+          await commitInBatches('users', items);
+          setBulkTeachersText('');
+          showToast(`Synced ${items.length} staff members to Cloud!`);
+        } catch (err) {
+          showToast('Bulk Error: ' + err.message);
+        } finally { setBusy(false); }
+      };
+
+      const handleBulkAttendance = async () => {
+        if (!bulkAttendanceText.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          const lines = bulkAttendanceText.split('\n').map(l => l.trim()).filter(Boolean);
+          const items = [];
+          lines.forEach((line, idx) => {
+            const parts = line.split(',').map(p => p.trim());
+            if (parts.length >= 2) {
+              const rawStatus = parts[1].toLowerCase();
+              const status = (rawStatus === 'p' || rawStatus === 'present') ? 'Present' : 'Absent';
+              items.push({
+                _docId: safeDocId(`${bulkAttendanceDate}_${parts[0]}`),
+                date: bulkAttendanceDate,
+                studentId: parts[0],
+                status,
+                createdAt: Date.now() + idx
+              });
+            }
+          });
+          if (items.length === 0) return showToast('No valid rows found.');
+          await commitInBatches('attendance', items);
+          setBulkAttendanceText('');
+          showToast(`Synced ${items.length} attendance records to Cloud!`);
+        } catch (err) {
+          showToast('Bulk Error: ' + err.message);
+        } finally { setBusy(false); }
+      };
+
+      // --- SINGLE STUDENT / STAFF CRUD ---
+      const handleSaveStudent = async (e) => {
+        e.preventDefault();
+        if (!newStudentForm.id.trim() || !newStudentForm.name.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          const id = editingStudentId || newStudentForm.id.trim();
+          await fb.setDoc(getDocRef('students', safeDocId(id)), {
+            id,
+            name: newStudentForm.name.trim(),
+            className: newStudentForm.className.trim() || 'General',
+            parent: newStudentForm.parent.trim(),
+            password: newStudentForm.password.trim() || id,
+            createdAt: Date.now()
+          }, { merge: true });
+          setEditingStudentId(null);
+          setNewStudentForm({ id: '', name: '', className: '', parent: '', password: '' });
+          showToast('Student saved to Cloud!');
+        } finally { setBusy(false); }
+      };
+
+      const handleSaveStaff = async (e) => {
+        e.preventDefault();
+        if (!newStaffForm.id.trim() || !newStaffForm.name.trim() || !requireCloud()) return;
+        try {
+          setBusy(true);
+          const id = editingStaffId || newStaffForm.id.trim();
+          await fb.setDoc(getDocRef('users', safeDocId(id)), {
+            id,
+            name: newStaffForm.name.trim(),
+            password: newStaffForm.password.trim() || '1234',
+            role: newStaffForm.role,
+            createdAt: Date.now()
+          }, { merge: true });
+          setEditingStaffId(null);
+          setNewStaffForm({ id: '', name: '', password: '', role: 'teacher' });
+          showToast('Staff saved to Cloud!');
+        } finally { setBusy(false); }
+      };
+
+      const handleLogoUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setEditBranding(prev => ({ ...prev, logoUrl: reader.result }));
+          showToast('Logo ready! Click Save Settings to sync to ALL devices.');
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const handleResetAllData = async () => {
+        if (!requireCloud()) return;
+        try {
+          setBusy(true);
+          const collections = [
+            ['students', students],
+            ['users', authorizedUsers],
+            ['attendance', attendanceRecords],
+            ['store', storeItems],
+            ['homework', homework],
+            ['notices', messages],
+            ['leaves', leaves]
+          ];
+          for (const [colName, list] of collections) {
+            for (let i = 0; i < list.length; i += 400) {
+              const batch = fb.writeBatch(fb.db);
+              list.slice(i, i + 400).forEach(item => {
+                if (item._docId) batch.delete(getDocRef(colName, item._docId));
+              });
+              await batch.commit();
+            }
+          }
+          setConfirmReset(false);
+          showToast('All Cloud data cleared!');
+        } catch (err) {
+          showToast('Reset error: ' + err.message);
+        } finally { setBusy(false); }
+      };
+
+      // 1. SHOW SPLASH SCREEN
+      if (showSplash) return <SplashScreen branding={branding} onComplete={() => setShowSplash(false)} />;
+
+      // 1.5 MASTER OWNER KILL SWITCH LOCK SCREEN
+      if (appStopped && !(session && (session.isOwner || session.role === 'admin'))) {
+        return (
+          <div className="min-h-screen bg-[#0B1F3A] text-white flex items-center justify-center p-4 relative overflow-hidden">
+            <div className="absolute w-80 h-80 bg-red-500/15 rounded-full blur-3xl animate-pulse" />
+            <div className="max-w-md w-full bg-white text-slate-900 rounded-3xl shadow-2xl overflow-hidden border-2 border-[#D4AF37] z-10 text-center">
+              <div className="bg-gradient-to-r from-[#0B1F3A] to-[#173663] text-white p-6 border-b-4 border-red-500">
+                <div className="w-16 h-16 mx-auto rounded-full border-2 border-red-400 bg-red-500/20 flex items-center justify-center mb-3">
+                  <Icon name="power-off" className="w-8 h-8 text-red-400" />
+                </div>
+                <h1 className="text-lg font-extrabold">{branding.schoolName}</h1>
+                <p className="text-xs text-red-300 font-bold uppercase tracking-wider mt-1">App Temporarily Stopped</p>
+              </div>
+              <div className="p-6 space-y-4">
+                <p className="text-sm font-bold text-[#0B1F3A]">App Temporarily Stopped by Master Owner</p>
+                <p className="text-xs text-slate-500">Student, Teacher, Parent, and College portals are paused on all devices.</p>
+                {!showOwnerUnlock ? (
+                  <button
+                    onClick={() => { setShowOwnerUnlock(true); setSelectedRole('admin'); setLoginError(''); }}
+                    className="mt-2 inline-flex items-center gap-2 bg-[#0B1F3A] hover:bg-[#173663] text-[#D4AF37] font-bold px-5 py-2.5 rounded-xl text-xs shadow"
+                  >
+                    <Icon name="shield-check" className="w-4 h-4" />
+                    <span>Owner Access</span>
+                  </button>
+                ) : (
+                  <form onSubmit={handleLogin} className="text-left space-y-3 pt-2 border-t border-slate-100">
+                    {loginError && (
+                      <div className="text-xs bg-red-50 text-red-700 border border-red-200 p-2 rounded-xl flex items-center gap-2">
+                        <Icon name="alert-circle" className="w-4 h-4 shrink-0" />
+                        <span>{loginError}</span>
+                      </div>
+                    )}
+                    <input type="text" placeholder="Owner ID / Email" value={loginId} onChange={e => setLoginId(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-[#0B1F3A]" required />
+                    <input type="password" placeholder="Owner Password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-[#0B1F3A]" required />
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-[#0B1F3A] text-[#D4AF37] font-bold py-2.5 rounded-xl text-xs">Unlock &amp; Manage</button>
+                      <button type="button" onClick={() => setShowOwnerUnlock(false)} className="px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs">Cancel</button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 2. LOGIN GATE (5 ROLES)
+      if (!session) {
+        const roles = [
+          { id: 'student', label: 'Student', icon: 'graduation-cap' },
+          { id: 'teacher', label: 'Teacher', icon: 'clipboard-list' },
+          { id: 'parent', label: 'Parent', icon: 'heart-handshake' },
+          { id: 'college', label: 'College', icon: 'building-2' },
+          { id: 'admin', label: 'Access', icon: 'shield-check' }
+        ];
+        return (
+          <div className="min-h-screen bg-[#0B1F3A] flex items-center justify-center p-4 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-96 h-96 bg-[#D4AF37]/10 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/2" />
+            <div className="absolute bottom-0 right-0 w-96 h-96 bg-[#D4AF37]/10 rounded-full blur-3xl translate-x-1/2 translate-y-1/2" />
+            <div className="max-w-lg w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-[#D4AF37]/40 z-10">
+              <div className="bg-gradient-to-r from-[#0B1F3A] to-[#173663] text-white p-6 text-center border-b-4 border-[#D4AF37]">
+                <div className="w-16 h-16 mx-auto rounded-full border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center mb-3 bg-[#0B1F3A]">
+                  <SchoolLogo src={branding.logoUrl} shortName={branding.shortName} iconClass="w-8 h-8" />
+                </div>
+                <h1 className="text-lg sm:text-xl font-extrabold leading-snug">{branding.schoolName}</h1>
+                <p className="text-xs text-[#D4AF37] mt-0.5 flex items-center justify-center gap-1.5">
+                  <Icon
+                    name={cloudStatus === 'online' ? 'cloud' : cloudStatus === 'offline' ? 'wifi-off' : 'loader-2'}
+                    className={`w-3.5 h-3.5 ${cloudStatus === 'connecting' ? 'animate-spin' : ''}`}
+                  />
+                  {cloudStatus === 'online' ? 'Live Cloud Sync Active' : cloudStatus === 'offline' ? 'Offline Mode (Local Only)' : 'Connecting to Cloud...'}
+                </p>
+              </div>
+              <form onSubmit={handleLogin} className="p-6 space-y-4">
+                <div className="grid grid-cols-5 gap-1 bg-slate-100 p-1 rounded-xl">
+                  {roles.map(r => (
+                    <button
+                      type="button"
+                      key={r.id}
+                      onClick={() => { setSelectedRole(r.id); setLoginError(''); }}
+                      className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition-all ${
+                        selectedRole === r.id ? 'bg-[#0B1F3A] text-[#D4AF37] shadow-sm' : 'text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      <Icon name={r.icon} className="w-4 h-4 mb-0.5" />
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* COLLEGE PORTAL: Science & Commerce ONLY (NO Arts) + Direct Teacher Login */}
+                {selectedRole === 'college' && (
+                  <div className="bg-slate-50 border-2 border-[#0B1F3A]/15 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-[#0B1F3A]">Junior College Portal</h3>
+                        <p className="text-[11px] text-slate-500">Science &amp; Commerce Streams</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCollegeSubRole(prev => prev === 'teacher' ? 'student' : 'teacher')}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-all ${
+                          collegeSubRole === 'teacher' ? 'bg-[#D4AF37] text-[#0B1F3A] shadow-sm' : 'bg-[#0B1F3A] text-[#D4AF37]'
+                        }`}
+                      >
+                        <Icon name="clipboard-list" className="w-3.5 h-3.5" />
+                        <span>{collegeSubRole === 'teacher' ? 'Teacher Active' : 'Teacher Login'}</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className={`bg-white rounded-xl p-3 border-2 ${collegeStream === 'Science' ? 'border-[#D4AF37]' : 'border-slate-200'}`}>
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-7 h-7 rounded-lg bg-[#0B1F3A] text-[#D4AF37] flex items-center justify-center"><Icon name="flask-conical" className="w-4 h-4" /></div>
+                          <span className="font-extrabold text-xs text-[#0B1F3A]">Science</span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {['11th Science', '12th Science'].map(cls => (
+                            <button type="button" key={cls} onClick={() => { setCollegeStream('Science'); setCollegeClass(cls); setCollegeSubRole('student'); }} className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${collegeSubRole === 'student' && collegeClass === cls ? 'bg-[#0B1F3A] text-[#D4AF37]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{cls}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className={`bg-white rounded-xl p-3 border-2 ${collegeStream === 'Commerce' ? 'border-[#D4AF37]' : 'border-slate-200'}`}>
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-7 h-7 rounded-lg bg-[#0B1F3A] text-[#D4AF37] flex items-center justify-center"><Icon name="trending-up" className="w-4 h-4" /></div>
+                          <span className="font-extrabold text-xs text-[#0B1F3A]">Commerce</span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {['11th Commerce', '12th Commerce'].map(cls => (
+                            <button type="button" key={cls} onClick={() => { setCollegeStream('Commerce'); setCollegeClass(cls); setCollegeSubRole('student'); }} className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${collegeSubRole === 'student' && collegeClass === cls ? 'bg-[#0B1F3A] text-[#D4AF37]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{cls}</button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {loginError && (
+                  <div className="text-xs bg-red-50 text-red-700 border border-red-200 p-2.5 rounded-xl flex items-center gap-2">
+                    <Icon name="alert-circle" className="w-4 h-4 shrink-0" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+                <input type="text" placeholder="Full Name (optional)" value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#0B1F3A]" />
+                <input type="text" placeholder={(selectedRole === 'student' || (selectedRole === 'college' && collegeSubRole === 'student')) ? 'Roll No / Student ID' : 'School ID / Email'} value={loginId} onChange={e => setLoginId(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#0B1F3A]" required />
+                <div className="relative">
+                  <input type={showPassword ? 'text' : 'password'} placeholder="Password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#0B1F3A] pr-10" required />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-400">
+                    <Icon name={showPassword ? 'eye-off' : 'eye'} className="w-4 h-4" />
+                  </button>
+                </div>
+                <button type="submit" className="w-full bg-[#0B1F3A] hover:bg-[#173663] text-[#D4AF37] font-bold py-3 rounded-xl shadow-md">
+                  {selectedRole === 'college' ? (collegeSubRole === 'teacher' ? 'Login as College Teacher' : `Login to ${collegeClass || 'College'}`) : 'Login to Portal'}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">Master Owner: owner@drhs.edu.in / DRHS@2026</p>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // 3. NAV ITEMS
+      const navItems = [
+        { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
+        { id: 'store', label: 'Books & Store', icon: 'shopping-bag' },
+        { id: 'attendance', label: 'Attendance', icon: 'calendar-check' },
+        { id: 'homework', label: 'Homework', icon: 'book-open' },
+        { id: 'leaves', label: 'Leaves', icon: 'calendar-off' },
+        { id: 'messages', label: 'Notices', icon: 'message-square' },
+        ...(isAdminOrOwner ? [
+          { id: 'bulk', label: 'Bulk Import (4000+)', icon: 'file-spreadsheet' },
+          { id: 'users', label: 'Students & Staff', icon: 'users' },
+          { id: 'settings', label: 'Owner Settings', icon: 'settings' }
+        ] : [])
+      ];
+
+      const myAttendance = attendanceRecords.filter(r => String(r.studentId).toLowerCase() === String(session.userId).toLowerCase());
+      const myPresent = myAttendance.filter(r => r.status === 'Present').length;
+      const myPct = myAttendance.length > 0 ? `${Math.round((myPresent / myAttendance.length) * 100)}%` : '—';
+
+      const filteredStudents = students.filter(s =>
+        String(s.name || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+        String(s.id || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+        String(s.className || '').toLowerCase().includes(userSearch.toLowerCase())
+      );
+
+      const filteredAttendance = attDateFilter
+        ? attendanceRecords.filter(r => r.date === attDateFilter)
+        : attendanceRecords;
+
+      return (
+        <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-[#D4AF37] px-4 py-2.5 rounded-xl shadow-xl border border-[#D4AF37]/40 text-sm font-semibold flex items-center gap-2">
+              <Icon name="check-circle-2" className="w-4 h-4" />
+              <span>{toast}</span>
+            </div>
+          )}
+
+          {busy && (
+            <div className="fixed top-4 right-4 z-50 bg-[#0B1F3A] text-white px-3.5 py-2 rounded-full shadow-lg text-xs font-bold flex items-center gap-2">
+              <Icon name="loader-2" className="w-4 h-4 animate-spin text-[#D4AF37]" />
+              <span>Syncing to Cloud...</span>
+            </div>
+          )}
+
+          {mobileMenuOpen && <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setMobileMenuOpen(false)} />}
+
+          {/* SIDEBAR */}
+          <aside className={`fixed md:static inset-y-0 left-0 z-40 w-64 bg-[#0B1F3A] text-white flex flex-col transition-transform duration-200 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+            <div className="p-5 border-b border-white/10 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center shrink-0 bg-[#0B1F3A]">
+                <SchoolLogo src={branding.logoUrl} shortName={branding.shortName} iconClass="w-5 h-5" />
+              </div>
+              <div className="overflow-hidden">
+                <h2 className="font-extrabold text-sm truncate">{branding.shortName}</h2>
+                <p className="text-[10px] text-[#D4AF37] uppercase tracking-wider">{session.role}</p>
+              </div>
+              <button onClick={() => setMobileMenuOpen(false)} className="md:hidden ml-auto text-white/70">
+                <Icon name="x" className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+              {navItems.map(item => (
+                <button
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${activeTab === item.id ? 'bg-[#D4AF37] text-[#0B1F3A] font-bold shadow-sm' : 'text-slate-300 hover:bg-white/10'}`}
+                >
+                  <Icon name={item.icon} className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="p-4 border-t border-white/10">
+              <div className="text-xs font-bold text-white truncate">{session.name}</div>
+              <div className="text-[11px] text-slate-400 truncate mb-3">{session.userId}</div>
+              <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 bg-red-500/20 hover:bg-red-500/30 text-red-200 py-2 rounded-xl text-xs font-bold">
+                <Icon name="log-out" className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* MAIN CONTENT */}
+          <main className="flex-1 flex flex-col min-w-0">
+            <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+              <div className="flex items-center gap-3">
+                <button onClick={() => setMobileMenuOpen(true)} className="md:hidden text-[#0B1F3A] p-1">
+                  <Icon name="menu" className="w-6 h-6" />
+                </button>
+                <h1 className="text-lg font-extrabold text-[#0B1F3A] capitalize">{activeTab.replace('-', ' ')}</h1>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`inline-flex items-center gap-1 text-[10px] font-bold border px-2.5 py-1 rounded-full ${cloudStatus === 'online' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                  <Icon name={cloudStatus === 'online' ? 'cloud' : 'wifi-off'} className="w-3 h-3" />
+                  {cloudStatus === 'online' ? 'Live Cloud' : 'Offline'}
+                </span>
+                <span className="hidden sm:inline-block text-xs font-bold bg-[#0B1F3A]/5 text-[#0B1F3A] px-3 py-1 rounded-full border border-[#D4AF37]/40 truncate max-w-xs">
+                  {branding.schoolName}
+                </span>
+              </div>
+            </header>
+
+            <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+              {/* 1. DASHBOARD */}
+              {activeTab === 'dashboard' && (
+                <div className="space-y-6">
+                  <div className="bg-gradient-to-r from-[#0B1F3A] to-[#173663] text-white rounded-2xl p-6 border-b-4 border-[#D4AF37] shadow-sm">
+                    <h2 className="text-xl sm:text-2xl font-extrabold">Welcome, {session.name}!</h2>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-1">
+                      {isTeacher
+                        ? 'Teacher Dashboard — Manage student attendance, books, homework, notices, and leave requests.'
+                        : isAdminOrOwner
+                        ? 'Master Owner Dashboard — Every change syncs instantly across ALL phones & devices!'
+                        : `Welcome to ${branding.schoolName}${session.className ? ` (${session.className})` : ''}.`}
+                    </p>
+                  </div>
+
+                  {/* ROLE-SPECIFIC CARDS (NO fake student percentages for teachers) */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    {session.role === 'student' || session.role === 'parent' ? (
+                      <>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">My Attendance</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{myPct}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Total Books</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{storeItems.length}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Homework</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{homework.length}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Notices</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{messages.length}</p></div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Total Students</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{students.length}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Total Staff</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{authorizedUsers.length}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Attendance Records</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{attendanceRecords.length}</p></div>
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs text-slate-500 font-semibold">Pending Leave Requests</p><p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">{leaves.length}</p></div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* QUICK ACTIONS */}
+                  {canManageAcademics && (
+                    <div className="space-y-3">
+                      <h3 className="text-sm font-extrabold text-[#0B1F3A] uppercase tracking-wider flex items-center gap-2">
+                        <Icon name="zap" className="w-4 h-4 text-[#D4AF37]" />
+                        <span>Quick Actions</span>
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {isAdminOrOwner && (
+                          <>
+                            <button onClick={() => openBulkSection('students')} className="bg-white hover:bg-[#0B1F3A] hover:text-white border-2 border-[#0B1F3A]/10 hover:border-[#D4AF37] p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all group">
+                              <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#D4AF37] group-hover:bg-[#D4AF37] group-hover:text-[#0B1F3A] flex items-center justify-center shrink-0"><Icon name="users" className="w-5 h-5" /></div>
+                              <div><div className="font-bold text-sm">Bulk Import (4000+)</div><div className="text-[11px] opacity-70">Add Students in 1 click</div></div>
+                            </button>
+                            <button onClick={() => openBulkSection('teachers')} className="bg-white hover:bg-[#0B1F3A] hover:text-white border-2 border-[#0B1F3A]/10 hover:border-[#D4AF37] p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all group">
+                              <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#D4AF37] group-hover:bg-[#D4AF37] group-hover:text-[#0B1F3A] flex items-center justify-center shrink-0"><Icon name="user-plus" className="w-5 h-5" /></div>
+                              <div><div className="font-bold text-sm">Bulk Add Teachers (100+)</div><div className="text-[11px] opacity-70">Add Staff in 1 click</div></div>
+                            </button>
+                            <button onClick={() => openBulkSection('attendance')} className="bg-white hover:bg-[#0B1F3A] hover:text-white border-2 border-[#0B1F3A]/10 hover:border-[#D4AF37] p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all group">
+                              <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#D4AF37] group-hover:bg-[#D4AF37] group-hover:text-[#0B1F3A] flex items-center justify-center shrink-0"><Icon name="calendar-check" className="w-5 h-5" /></div>
+                              <div><div className="font-bold text-sm">Bulk Attendance</div><div className="text-[11px] opacity-70">Paste ID, P/A to save</div></div>
+                            </button>
+                          </>
+                        )}
+                        <button onClick={() => setActiveTab('store')} className="bg-white hover:bg-[#0B1F3A] hover:text-white border-2 border-[#0B1F3A]/10 hover:border-[#D4AF37] p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all group">
+                          <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#D4AF37] group-hover:bg-[#D4AF37] group-hover:text-[#0B1F3A] flex items-center justify-center shrink-0"><Icon name="shopping-bag" className="w-5 h-5" /></div>
+                          <div><div className="font-bold text-sm">Books &amp; Store</div><div className="text-[11px] opacity-70">Add, Edit &amp; Delete books</div></div>
+                        </button>
+                        {isAdminOrOwner && (
+                          <>
+                            <button onClick={() => setActiveTab('settings')} className="bg-white hover:bg-[#0B1F3A] hover:text-white border-2 border-[#0B1F3A]/10 hover:border-[#D4AF37] p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all group">
+                              <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#D4AF37] group-hover:bg-[#D4AF37] group-hover:text-[#0B1F3A] flex items-center justify-center shrink-0"><Icon name="settings" className="w-5 h-5" /></div>
+                              <div><div className="font-bold text-sm">Owner Settings</div><div className="text-[11px] opacity-70">School name, logo &amp; password</div></div>
+                            </button>
+                            <button onClick={toggleKillSwitch} className={`p-4 rounded-2xl shadow-sm flex items-center gap-3.5 text-left transition-all border-2 ${appStopped ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700' : 'bg-red-600 text-white border-red-700 hover:bg-red-700'}`}>
+                              <div className="w-11 h-11 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0"><Icon name={appStopped ? 'play' : 'power-off'} className="w-5 h-5" /></div>
+                              <div><div className="font-bold text-sm">{appStopped ? 'Resume App' : 'Stop App'}</div><div className="text-[11px] opacity-90">{appStopped ? 'Paused on all phones' : 'Lock all devices with 1 tap'}</div></div>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. BOOKS & STORE */}
+              {activeTab === 'store' && (
+                <div className="space-y-6">
+                  {canManageAcademics && (
+                    <form onSubmit={handleSaveStoreItem} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-bold text-[#0B1F3A] text-sm">{editingStoreId ? 'Edit Book / Item' : 'Add New Book / Item'}</h3>
+                        {editingStoreId && <button type="button" onClick={() => { setEditingStoreId(null); setNewStoreItem({ title: '', price: '', category: 'Books' }); }} className="text-xs text-slate-500 hover:underline">Cancel</button>}
+                      </div>
+                      <div className="grid sm:grid-cols-5 gap-3">
+                        <input type="text" placeholder="Book title (e.g. Marathi Std 10)" value={newStoreItem.title} onChange={e => setNewStoreItem({ ...newStoreItem, title: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-sm sm:col-span-2 outline-none focus:border-[#0B1F3A]" required />
+                        <input type="number" placeholder="Price (₹)" value={newStoreItem.price} onChange={e => setNewStoreItem({ ...newStoreItem, price: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0B1F3A]" />
+                        <select value={newStoreItem.category} onChange={e => setNewStoreItem({ ...newStoreItem, category: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0B1F3A]">
+                          <option value="Books">Books</option>
+                          <option value="Uniform">Uniform</option>
+                          <option value="Stationery">Stationery</option>
+                        </select>
+                        <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-4 py-2 text-sm flex items-center justify-center gap-1.5">
+                          <Icon name={editingStoreId ? 'save' : 'plus'} className="w-4 h-4" /><span>{editingStoreId ? 'Save' : 'Add'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {storeItems.length === 0 ? (
+                    <EmptyState iconName="shopping-bag" title="No books available yet" description="Add books above — they will appear on every phone instantly." />
+                  ) : (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {storeItems.map(item => (
+                        <div key={item._docId} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] bg-[#0B1F3A] px-2.5 py-1 rounded-full">{item.category || 'Books'}</span>
+                            <h4 className="font-bold text-[#0B1F3A] mt-3 text-base">{item.title}</h4>
+                            <p className="text-sm font-semibold text-slate-600 mt-1">₹{item.price || '0'}</p>
+                          </div>
+                          {canManageAcademics && (
+                            <div className="flex gap-2 mt-4 pt-3 border-t border-slate-100">
+                              <button onClick={() => { setEditingStoreId(item._docId); setNewStoreItem({ title: item.title, price: item.price || '', category: item.category || 'Books' }); }} className="flex-1 flex items-center justify-center gap-1 text-xs font-bold bg-amber-50 text-amber-700 py-2 rounded-lg hover:bg-amber-100"><Icon name="edit-3" className="w-3.5 h-3.5" /> Edit</button>
+                              <button onClick={() => deleteStoreItem(item._docId)} className="flex-1 flex items-center justify-center gap-1 text-xs font-bold bg-red-50 text-red-700 py-2 rounded-lg hover:bg-red-100"><Icon name="trash-2" className="w-3.5 h-3.5" /> Delete</button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 3. BULK IMPORT */}
+              {activeTab === 'bulk' && isAdminOrOwner && (
+                <div className="space-y-6">
+                  <div ref={bulkStudentsRef} className={`bg-white p-5 rounded-2xl border-2 shadow-sm space-y-3 ${bulkFocus === 'students' ? 'border-[#D4AF37]' : 'border-slate-200'}`}>
+                    <h3 className="font-bold text-[#0B1F3A]">1. Bulk Students Import (4,000+ to Cloud)</h3>
+                    <p className="text-xs text-slate-500">Format: <code className="bg-slate-100 px-1.5 py-0.5 rounded">RollNo, Name, Class, ParentName, Password</code> (one per line)</p>
+                    <textarea rows="5" value={bulkStudentsText} onChange={e => setBulkStudentsText(e.target.value)} placeholder="1234, Rahul Patil, 10-A, Suresh Patil, 1234&#10;12-SCI-05, Priya Deshmukh, 12th Science, Ajay Deshmukh, priya123" className="w-full border border-slate-300 rounded-xl p-3 text-xs font-mono outline-none focus:border-[#0B1F3A]" />
+                    <button onClick={handleBulkAddStudents} className="bg-[#0B1F3A] text-[#D4AF37] font-bold px-5 py-2.5 rounded-xl text-sm">Import All Students to Cloud</button>
+                  </div>
+
+                  <div ref={bulkTeachersRef} className={`bg-white p-5 rounded-2xl border-2 shadow-sm space-y-3 ${bulkFocus === 'teachers' ? 'border-[#D4AF37]' : 'border-slate-200'}`}>
+                    <h3 className="font-bold text-[#0B1F3A]">2. Bulk Teachers / Staff Import (100+ to Cloud)</h3>
+                    <p className="text-xs text-slate-500">Format: <code className="bg-slate-100 px-1.5 py-0.5 rounded">ID, Name, Password, Role</code></p>
+                    <textarea rows="4" value={bulkTeachersText} onChange={e => setBulkTeachersText(e.target.value)} placeholder="T01, Mr. Kulkarni, pass123, teacher&#10;T02, Mrs. Jadhav, pass456, teacher" className="w-full border border-slate-300 rounded-xl p-3 text-xs font-mono outline-none focus:border-[#0B1F3A]" />
+                    <button onClick={handleBulkAddTeachers} className="bg-[#0B1F3A] text-[#D4AF37] font-bold px-5 py-2.5 rounded-xl text-sm">Import All Staff to Cloud</button>
+                  </div>
+
+                  <div ref={bulkAttendanceRef} className={`bg-white p-5 rounded-2xl border-2 shadow-sm space-y-3 ${bulkFocus === 'attendance' ? 'border-[#D4AF37]' : 'border-slate-200'}`}>
+                    <h3 className="font-bold text-[#0B1F3A]">3. Bulk Attendance Import</h3>
+                    <div className="flex items-center gap-3">
+                      <label className="text-xs font-bold text-slate-600">Date:</label>
+                      <input type="date" value={bulkAttendanceDate} onChange={e => setBulkAttendanceDate(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs" />
+                    </div>
+                    <p className="text-xs text-slate-500">Format: <code className="bg-slate-100 px-1.5 py-0.5 rounded">ID, P/A</code></p>
+                    <textarea rows="5" value={bulkAttendanceText} onChange={e => setBulkAttendanceText(e.target.value)} placeholder="1234, P&#10;12-SCI-05, A&#10;T01, Present" className="w-full border border-slate-300 rounded-xl p-3 text-xs font-mono outline-none focus:border-[#0B1F3A]" />
+                    <button onClick={handleBulkAttendance} className="bg-[#0B1F3A] text-[#D4AF37] font-bold px-5 py-2.5 rounded-xl text-sm">Apply Attendance to Cloud</button>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. STUDENTS & STAFF MANAGEMENT */}
+              {activeTab === 'users' && isAdminOrOwner && (
+                <div className="space-y-6">
+                  <form onSubmit={handleSaveStudent} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-[#0B1F3A] text-sm">{editingStudentId ? 'Edit Student' : 'Add Single Student'}</h3>
+                      {editingStudentId && <button type="button" onClick={() => { setEditingStudentId(null); setNewStudentForm({ id: '', name: '', className: '', parent: '', password: '' }); }} className="text-xs text-slate-500 hover:underline">Cancel</button>}
+                    </div>
+                    <div className="grid sm:grid-cols-6 gap-2.5">
+                      <input type="text" placeholder="Roll No / ID" value={newStudentForm.id} onChange={e => setNewStudentForm({ ...newStudentForm, id: e.target.value })} disabled={!!editingStudentId} className="border border-slate-300 rounded-xl px-3 py-2 text-xs disabled:bg-slate-100" required />
+                      <input type="text" placeholder="Student Name" value={newStudentForm.name} onChange={e => setNewStudentForm({ ...newStudentForm, name: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <input type="text" placeholder="Class" value={newStudentForm.className} onChange={e => setNewStudentForm({ ...newStudentForm, className: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                      <input type="text" placeholder="Parent Name" value={newStudentForm.parent} onChange={e => setNewStudentForm({ ...newStudentForm, parent: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                      <input type="text" placeholder="Password" value={newStudentForm.password} onChange={e => setNewStudentForm({ ...newStudentForm, password: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                      <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-3 py-2 text-xs">{editingStudentId ? 'Update' : 'Add'}</button>
+                    </div>
+                  </form>
+
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="font-bold text-[#0B1F3A]">Students Directory ({students.length})</h3>
+                      <input type="text" placeholder="Search ID, name or class..." value={userSearch} onChange={e => setUserSearch(e.target.value)} className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs outline-none focus:border-[#0B1F3A]" />
+                    </div>
+                    {filteredStudents.length === 0 ? <p className="text-xs text-slate-500">No students found.</p> : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left">
+                          <thead><tr className="border-b text-slate-500"><th className="py-2 pr-3">ID</th><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Class</th><th className="py-2 pr-3">Password</th><th className="py-2">Actions</th></tr></thead>
+                          <tbody>
+                            {filteredStudents.slice(0, 100).map(s => (
+                              <tr key={s._docId} className="border-b last:border-0">
+                                <td className="py-2 pr-3 font-bold text-[#0B1F3A]">{s.id}</td>
+                                <td className="py-2 pr-3">{s.name}</td>
+                                <td className="py-2 pr-3">{s.className}</td>
+                                <td className="py-2 pr-3 font-mono">{s.password}</td>
+                                <td className="py-2 flex gap-2">
+                                  <button onClick={() => { setEditingStudentId(s.id); setNewStudentForm({ id: s.id, name: s.name, className: s.className || '', parent: s.parent || '', password: s.password || '' }); }} className="text-amber-700 font-bold hover:underline">Edit</button>
+                                  <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('students', s._docId)); showToast('Student deleted from Cloud.'); }} className="text-red-600 font-bold hover:underline">Delete</button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleSaveStaff} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-[#0B1F3A] text-sm">{editingStaffId ? 'Edit Staff' : 'Add Single Teacher / Staff / Admin'}</h3>
+                      {editingStaffId && <button type="button" onClick={() => { setEditingStaffId(null); setNewStaffForm({ id: '', name: '', password: '', role: 'teacher' }); }} className="text-xs text-slate-500 hover:underline">Cancel</button>}
+                    </div>
+                    <div className="grid sm:grid-cols-5 gap-2.5">
+                      <input type="text" placeholder="Staff ID" value={newStaffForm.id} onChange={e => setNewStaffForm({ ...newStaffForm, id: e.target.value })} disabled={!!editingStaffId} className="border border-slate-300 rounded-xl px-3 py-2 text-xs disabled:bg-slate-100" required />
+                      <input type="text" placeholder="Full Name" value={newStaffForm.name} onChange={e => setNewStaffForm({ ...newStaffForm, name: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <input type="text" placeholder="Password" value={newStaffForm.password} onChange={e => setNewStaffForm({ ...newStaffForm, password: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                      <select value={newStaffForm.role} onChange={e => setNewStaffForm({ ...newStaffForm, role: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs">
+                        <option value="teacher">Teacher</option><option value="parent">Parent</option><option value="admin">Admin</option>
+                      </select>
+                      <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-3 py-2 text-xs">{editingStaffId ? 'Update' : 'Add Staff'}</button>
+                    </div>
+                  </form>
+
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 className="font-bold text-[#0B1F3A]">Teachers &amp; Staff Directory ({authorizedUsers.length})</h3>
+                    {authorizedUsers.length === 0 ? <p className="text-xs text-slate-500">No staff added yet.</p> : (
+                      <div className="space-y-2">
+                        {authorizedUsers.map(u => (
+                          <div key={u._docId} className="flex items-center justify-between border border-slate-100 p-3 rounded-xl text-xs">
+                            <div><span className="font-bold text-[#0B1F3A]">{u.name}</span> ({u.id}) — <span className="uppercase text-[#D4AF37] font-bold">{u.role}</span></div>
+                            <div className="flex gap-3">
+                              <button onClick={() => { setEditingStaffId(u.id); setNewStaffForm({ id: u.id, name: u.name, password: u.password || '', role: u.role }); }} className="text-amber-700 font-bold hover:underline">Edit</button>
+                              <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('users', u._docId)); showToast('Staff deleted from Cloud.'); }} className="text-red-600 font-bold hover:underline">Delete</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 5. ATTENDANCE */}
+              {activeTab === 'attendance' && (
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h3 className="font-bold text-[#0B1F3A]">Attendance Records ({filteredAttendance.length})</h3>
+                    <div className="flex items-center gap-2">
+                      <input type="date" value={attDateFilter} onChange={e => setAttDateFilter(e.target.value)} className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs" />
+                      {attDateFilter && <button onClick={() => setAttDateFilter('')} className="text-xs text-slate-500 hover:underline">Clear</button>}
+                    </div>
+                  </div>
+                  {filteredAttendance.length === 0 ? <EmptyState iconName="calendar-check" title="No attendance records found" /> : (
+                    <div className="space-y-2 max-h-96 overflow-y-auto">
+                      {filteredAttendance.slice(0, 150).map(rec => (
+                        <div key={rec._docId} className="flex justify-between items-center p-3 border border-slate-100 rounded-xl text-xs">
+                          <span><strong className="text-[#0B1F3A]">{rec.studentId}</strong> • {rec.date}</span>
+                          <div className="flex items-center gap-2">
+                            <span className={`px-2.5 py-0.5 rounded-full font-bold ${rec.status === 'Present' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{rec.status}</span>
+                            {canManageAcademics && <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('attendance', rec._docId)); showToast('Record deleted.'); }} className="text-red-500"><Icon name="trash-2" className="w-3.5 h-3.5" /></button>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 6. HOMEWORK */}
+              {activeTab === 'homework' && (
+                <div className="space-y-5">
+                  {canManageAcademics && (
+                    <form onSubmit={handleSaveHomework} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                      <h3 className="font-bold text-[#0B1F3A] text-sm">{editingHwId ? 'Edit Homework' : 'Assign Homework'}</h3>
+                      <div className="grid sm:grid-cols-4 gap-3">
+                        <input type="text" placeholder="Subject" value={newHw.subject} onChange={e => setNewHw({ ...newHw, subject: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                        <input type="text" placeholder="Homework Title / Task" value={newHw.title} onChange={e => setNewHw({ ...newHw, title: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                        <input type="date" value={newHw.due} onChange={e => setNewHw({ ...newHw, due: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                        <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-4 py-2 text-xs">{editingHwId ? 'Save' : 'Add Homework'}</button>
+                      </div>
+                    </form>
+                  )}
+                  {homework.length === 0 ? <EmptyState iconName="book-open" title="No homework assigned" /> : (
+                    <div className="space-y-3">
+                      {homework.map(hw => (
+                        <div key={hw._docId} className="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-center text-sm gap-3">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-[#D4AF37] bg-[#0B1F3A] px-2 py-0.5 rounded-full">{hw.subject}</span>
+                            <p className="font-bold text-[#0B1F3A] mt-1">{hw.title}</p>
+                            {hw.due && <p className="text-[11px] text-slate-500 mt-0.5">Due: {hw.due}</p>}
+                          </div>
+                          {canManageAcademics && (
+                            <div className="flex gap-3 text-xs font-bold shrink-0">
+                              <button onClick={() => { setEditingHwId(hw._docId); setNewHw({ subject: hw.subject, title: hw.title, due: hw.due || '' }); }} className="text-amber-700 hover:underline">Edit</button>
+                              <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('homework', hw._docId)); showToast('Homework deleted.'); }} className="text-red-600 hover:underline">Delete</button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 7. NOTICES */}
+              {activeTab === 'messages' && (
+                <div className="space-y-5">
+                  {canManageAcademics && (
+                    <form onSubmit={handleSaveNotice} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                      <h3 className="font-bold text-[#0B1F3A] text-sm">{editingNoticeId ? 'Edit Notice' : 'Post New Notice'}</h3>
+                      <input type="text" placeholder="Notice Title" value={newNotice.title} onChange={e => setNewNotice({ ...newNotice, title: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <textarea rows="2" placeholder="Notice Message..." value={newNotice.body} onChange={e => setNewNotice({ ...newNotice, body: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                      <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-5 py-2 text-xs">{editingNoticeId ? 'Save' : 'Post Notice'}</button>
+                    </form>
+                  )}
+                  {messages.length === 0 ? <EmptyState iconName="message-square" title="No notices posted" /> : (
+                    <div className="space-y-3">
+                      {messages.map(m => (
+                        <div key={m._docId} className="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-start gap-3">
+                          <div>
+                            <h4 className="font-bold text-[#0B1F3A] text-sm">{m.title}</h4>
+                            <p className="text-xs text-slate-600 mt-1">{m.body}</p>
+                            <span className="text-[10px] text-slate-400">{m.date}</span>
+                          </div>
+                          {canManageAcademics && (
+                            <div className="flex gap-3 text-xs font-bold shrink-0">
+                              <button onClick={() => { setEditingNoticeId(m._docId); setNewNotice({ title: m.title, body: m.body || '' }); }} className="text-amber-700 hover:underline">Edit</button>
+                              <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('notices', m._docId)); showToast('Notice deleted.'); }} className="text-red-600 hover:underline">Delete</button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 8. LEAVES */}
+              {activeTab === 'leaves' && (
+                <div className="space-y-5">
+                  <form onSubmit={handleSaveLeave} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 className="font-bold text-[#0B1F3A] text-sm">{editingLeaveId ? 'Edit Leave Request' : 'Submit Leave Request'}</h3>
+                    <div className="grid sm:grid-cols-4 gap-3">
+                      <input type="date" value={newLeave.from} onChange={e => setNewLeave({ ...newLeave, from: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <input type="date" value={newLeave.to} onChange={e => setNewLeave({ ...newLeave, to: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <input type="text" placeholder="Reason for leave" value={newLeave.reason} onChange={e => setNewLeave({ ...newLeave, reason: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-xs" required />
+                      <button type="submit" className="bg-[#0B1F3A] text-[#D4AF37] font-bold rounded-xl px-4 py-2 text-xs">{editingLeaveId ? 'Save' : 'Submit Leave'}</button>
+                    </div>
+                  </form>
+                  {leaves.length === 0 ? <EmptyState iconName="calendar-off" title="No leave requests" /> : (
+                    <div className="space-y-3">
+                      {leaves.map(l => (
+                        <div key={l._docId} className="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-center text-xs gap-3">
+                          <div><p className="font-bold text-[#0B1F3A]">{l.by} ({l.role})</p><p className="text-slate-600">{l.from} to {l.to} — {l.reason}</p></div>
+                          <div className="flex gap-3 font-bold shrink-0">
+                            <button onClick={() => { setEditingLeaveId(l._docId); setNewLeave({ from: l.from, to: l.to, reason: l.reason }); }} className="text-amber-700 hover:underline">Edit</button>
+                            <button onClick={async () => { if (!requireCloud()) return; await fb.deleteDoc(getDocRef('leaves', l._docId)); showToast('Leave removed.'); }} className="text-red-600 hover:underline">Delete</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 9. OWNER SETTINGS */}
+              {activeTab === 'settings' && isAdminOrOwner && (
+                <div className="space-y-6 max-w-2xl">
+                  <div className={`p-6 rounded-2xl border-2 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${appStopped ? 'bg-red-50 border-red-300' : 'bg-white border-slate-200'}`}>
+                    <div>
+                      <h3 className="font-bold text-[#0B1F3A] text-base flex items-center gap-2">
+                        <Icon name="power-off" className={`w-5 h-5 ${appStopped ? 'text-red-600' : 'text-slate-600'}`} />
+                        <span>App Working Status: {appStopped ? 'STOPPED' : 'ACTIVE'}</span>
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1">{appStopped ? 'All non-owner phones are currently locked.' : 'Stops the entire app on ALL devices instantly.'}</p>
+                    </div>
+                    <button onClick={toggleKillSwitch} className={`px-5 py-2.5 rounded-xl font-bold text-sm shrink-0 shadow ${appStopped ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}`}>
+                      {appStopped ? 'Resume App Working' : 'Stop App Working'}
+                    </button>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <h3 className="font-bold text-[#0B1F3A] text-base">School Branding &amp; Logo</h3>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">School Full Name</label>
+                      <input type="text" value={editBranding.schoolName} onChange={e => setEditBranding({ ...editBranding, schoolName: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Short Name</label>
+                      <input type="text" value={editBranding.shortName} onChange={e => setEditBranding({ ...editBranding, shortName: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Tagline</label>
+                      <input type="text" value={editBranding.tagline} onChange={e => setEditBranding({ ...editBranding, tagline: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Logo URL (default: ./logo.jpg)</label>
+                      <input type="text" value={editBranding.logoUrl} onChange={e => setEditBranding({ ...editBranding, logoUrl: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Or Upload Logo (Syncs to ALL devices)</label>
+                      <div className="flex items-center gap-4">
+                        <div className="w-16 h-16 rounded-full border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center bg-[#0B1F3A] shrink-0">
+                          <SchoolLogo src={editBranding.logoUrl} shortName={editBranding.shortName} iconClass="w-7 h-7" />
+                        </div>
+                        <input type="file" accept="image/*" onChange={handleLogoUpload} className="w-full text-xs border border-slate-300 rounded-xl p-2" />
+                      </div>
+                    </div>
+                    <div className="flex gap-3 pt-2">
+                      <button onClick={async () => { await saveConfig({ branding: editBranding }); showToast('Branding & Logo synced to ALL phones!'); }} className="bg-[#0B1F3A] text-[#D4AF37] font-bold px-6 py-2.5 rounded-xl text-sm flex items-center gap-2"><Icon name="save" className="w-4 h-4" /> Save Settings</button>
+                      <button onClick={() => setEditBranding(prev => ({ ...prev, logoUrl: './logo.jpg' }))} className="bg-slate-100 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-sm">Reset Logo</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 className="font-bold text-[#0B1F3A] text-sm">Change Master Owner Password</h3>
+                    <div className="flex gap-2">
+                      <input type="text" placeholder="New password" value={newOwnerPassword} onChange={e => setNewOwnerPassword(e.target.value)} className="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
+                      <button onClick={async () => { if (!newOwnerPassword.trim()) return; await saveConfig({ ownerConfig: { ...ownerConfig, password: newOwnerPassword.trim() } }); setNewOwnerPassword(''); showToast('Owner password updated in Cloud!'); }} className="bg-[#0B1F3A] text-[#D4AF37] font-bold px-4 py-2 rounded-xl text-xs">Update</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-red-50 p-6 rounded-2xl border border-red-200 space-y-3">
+                    <h3 className="font-bold text-red-700 text-sm">Danger Zone: Reset All Cloud Data</h3>
+                    {!confirmReset ? (
+                      <button onClick={() => setConfirmReset(true)} className="bg-red-600 text-white font-bold px-4 py-2 rounded-xl text-xs">Reset All App Data</button>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-bold text-red-700">Clear everything on ALL phones?</span>
+                        <button onClick={handleResetAllData} className="bg-red-700 text-white font-bold px-4 py-2 rounded-xl text-xs">Yes, Clear Cloud</button>
+                        <button onClick={() => setConfirmReset(false)} className="bg-white text-slate-700 font-bold px-3 py-2 rounded-xl text-xs border">Cancel</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
